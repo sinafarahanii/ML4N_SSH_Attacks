@@ -1,0 +1,17 @@
+# Data & generated artifacts
+data/raw/*.parquet
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# OS files
+.DS_Store
+Thumbs.db
