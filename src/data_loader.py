@@ -22,8 +22,6 @@ def load_ssh_dataset(path=RAW_DATA_PATH, add_binary_intents=True):
     """Load the SSH attacks parquet dataset with parsed timestamps and binary labels."""
     df = pd.read_parquet(path)
 
-    print(df.columns)
-
     if "firsts_timestamp" in df.columns:
         df["firsts_timestamp"] = pd.to_datetime(df["firsts_timestamp"], utc=True)
 
@@ -45,6 +43,3 @@ def load_ssh_dataset(path=RAW_DATA_PATH, add_binary_intents=True):
             df = pd.concat([df, intent_df], axis=1)
 
     return df
-
-
-load_ssh_dataset()
