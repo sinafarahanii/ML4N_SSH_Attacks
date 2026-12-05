@@ -22,8 +22,8 @@ def load_ssh_dataset(path=RAW_DATA_PATH, add_binary_intents=True):
     """Load the SSH attacks parquet dataset with parsed timestamps and binary labels."""
     df = pd.read_parquet(path)
 
-    if "firsts_timestamp" in df.columns:
-        df["firsts_timestamp"] = pd.to_datetime(df["firsts_timestamp"], utc=True)
+    if "first_timestamp" in df.columns:
+        df["first_timestamp"] = pd.to_datetime(df["first_timestamp"], utc=True, format="ISO8601", errors="coerce")
 
     if "full_session" in df.columns:
         df["full_session"] = df["full_session"].fillna("").astype(str)
