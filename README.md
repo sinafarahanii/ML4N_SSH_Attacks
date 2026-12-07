@@ -22,7 +22,7 @@ Everyone works in their own branch off `master`, edits only their assigned scrip
 ### Branch Naming Convention
 Use lowercase, hyphen-separated branch names with your name and task:
 - **Sina (Task 2, `src/sec1/temporal_and_honeypot.py`):** `sec1-sina-t2-temporal`
-- **Member 2 (Task 1, `src/sec1/lengths_and_labels.py`):** `sec1-<name2>-t1-lengths-labels`
+- **Babak (Task 1, `src/sec1/lengths_and_labels.py`):** `sec1-<name2>-t1-lengths-labels`
 - **Member 3 (Task 3 + Task 5, `src/sec1/shell_tokenization.py`):** `sec1-<name3>-t3-t5-tokenization-templates`
 - **Member 4 (Task 4 + Task 5, `src/sec1/representations.py` & `src/sec1/near_duplicate_templates.py`):** `sec1-<name4>-t4-t5-representations-templates`
 
