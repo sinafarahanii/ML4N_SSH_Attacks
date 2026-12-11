@@ -1,6 +1,6 @@
 # Shell-aware tokenizer for SSH command sessions
 
-SHELL_OPERATORS = ['1>&2', '2>&1', '2>>', '1>>', '<&', '&&', '>>', '<<', '>|', '1>', '||', '>&', '2>', '>', '|', ';', '(', ')', '&', '<']
+SHELL_OPERATORS = ['1>&2', '2>&1', '2>>', '<<<', '1>>', '&>>', '<&', '&&', '>>', '<<', '>|', '&>', '1>', '||', '>&', '2>', '>', '|', ';', '(', ')', '&', '<']
 
 def _find_command_substitution_end(text, start):
     depth = 1
