@@ -1,6 +1,6 @@
 # Shell-aware tokenizer for SSH command sessions
 
-SHELL_OPERATORS = ['1>&2', '2>&1', '2>>', '1>>', '<<<', '&>>', '&&', '>&', '<&', '<<', '>|', '>>', '||', '1>', '&>', '2>', '|', '<', ';', '&', '(', '>', ')']
+SHELL_OPERATORS = ['1>&2', '2>&1', '1>>', '2>>', '<<<', '&>>', '&&', '||', '>&', '>|', '<<', '1>', '2>', '&>', '<&', '>>', '<', '(', '&', ';', '|', ')', '>']
 
 
 def _find_parenthesized_end(text, open_paren):
@@ -51,7 +51,7 @@ def _find_backtick_end(text, start):
 
 
 def shell_tokenize(text):
-    """Tokenize shell text while preserving quoted and substituted expressions."""
+    """Return shell-aware tokens while preserving quoted and substituted units."""
     tokens = []
     current = []
     quote = None
@@ -80,7 +80,7 @@ def shell_tokenize(text):
             i += 1
             continue
 
-        # Preserve complete command substitutions: $(...).
+        # Keep complete command substitutions atomic to preserve nested shell structure.
         if quote != "'" and text.startswith("$(", i):
             end = _find_command_substitution_end(text, i)
             if end != -1:
@@ -88,7 +88,7 @@ def shell_tokenize(text):
                 i = end + 1
                 continue
 
-        # Preserve process substitutions: <(...) and >(...).
+        # Keep process substitutions atomic to preserve their nested shell structure.
         if quote is None and char in "<>" and i + 1 < len(text):
             if text[i + 1] == "(":
                 end = _find_parenthesized_end(text, i + 1)
