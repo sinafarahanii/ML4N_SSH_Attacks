@@ -3,21 +3,23 @@
 Grouping rule (no intent labels, no timestamps):
 1. Normalize each session (src/sec1/representations.py). Equal results share a template.
 2. Describe a template by its set of whitespace tokens and adjacent token pairs.
-3. Visit templates from most to least frequent. Join the most similar existing group
+3. Visit templates from most to least frequent. Reuse the first assignment for an
+   identical feature set. Otherwise join the most similar existing group
    leader if Jaccard similarity >= THRESHOLD, otherwise become a new leader.
    Comparing with leaders only avoids the chaining of single-linkage clustering.
 
 Run from the repository root:  python -m src.sec1.near_duplicate_templates
 """
 import re
+import argparse
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 
-from src.config import FIGURES_SEC1_DIR, PROCESSED_DATA_DIR, RANDOM_SEED
-from src.data_loader import load_ssh_dataset
+from src.config import FIGURES_SEC1_DIR, PROCESSED_DATA_DIR, RANDOM_SEED, RAW_DATA_PATH
 from src.sec1.representations import normalize_session
 
 OUTPUT_FIG_DIR = FIGURES_SEC1_DIR / "task5_templates"
@@ -26,7 +28,7 @@ OUTPUT_DATA_DIR = PROCESSED_DATA_DIR / "task5_templates"
 # 0.8 separates the two largest templates (similarity about 0.76): one only changes the
 # password and collects system information, the other also decodes and runs a payload.
 THRESHOLD = 0.8
-COARSE_THRESHOLD = 0.6   # stricter separation for leakage checks in Section 2
+COARSE_THRESHOLD = 0.6   # sensitivity check, no guarantee of separation
 SWEEP = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 
 _PAYLOAD = re.compile(r"[A-Za-z0-9+/]{100,}={0,2}")
@@ -35,16 +37,23 @@ _PAYLOAD = re.compile(r"[A-Za-z0-9+/]{100,}={0,2}")
 def jaccard_matrix(templates: list[str]) -> np.ndarray:
     """Exact pairwise Jaccard similarity; feasible because there are few distinct templates."""
     X = CountVectorizer(tokenizer=str.split, token_pattern=None, lowercase=False,
-                        ngram_range=(1, 2), binary=True, dtype=np.float32).fit_transform(templates)
+                        ngram_range=(1, 2), binary=True, dtype=np.float64).fit_transform(templates)
     shared = (X @ X.T).toarray()
     size = shared.diagonal()
-    return shared / (size[:, None] + size[None, :] - shared)
+    union = size[:, None] + size[None, :] - shared
+    return np.divide(shared, union, out=np.eye(len(size)), where=union > 0)
 
 
 def group_templates(similarity: np.ndarray, threshold: float) -> tuple[np.ndarray, np.ndarray]:
     """Leader clustering. Rows must be ordered by descending frequency."""
     leaders, groups = [], np.empty(len(similarity), dtype=int)
     for i, row in enumerate(similarity):
+        # A later leader can otherwise split identical feature sets. The first
+        # match already meets the leader cutoff for this identical signature.
+        equivalent = np.flatnonzero(row[:i] == 1.0)
+        if equivalent.size:
+            groups[i] = groups[equivalent[0]]
+            continue
         if leaders:
             best = int(row[leaders].argmax())
             if row[leaders[best]] >= threshold:
@@ -57,10 +66,15 @@ def group_templates(similarity: np.ndarray, threshold: float) -> tuple[np.ndarra
 
 def threshold_sweep(similarity: np.ndarray, counts: np.ndarray) -> pd.DataFrame:
     rows = []
+    # Hold the audit criterion fixed so different grouping rules are comparable.
+    i, j = np.where(np.triu(similarity >= THRESHOLD, k=1))
     for threshold in SWEEP:
         groups, leaders = group_templates(similarity, threshold)
         sizes = np.sort(np.bincount(groups, weights=counts))[::-1]
         rows.append({"threshold": threshold, "groups": len(leaders),
+                     "audit_jaccard": THRESHOLD, "similar_template_pairs": len(i),
+                     "similar_pairs_across_groups": int(np.sum(groups[i] != groups[j])),
+                     "largest_templates_together": bool(groups[0] == groups[1]),
                      "one_session_groups": int((sizes == 1).sum()),
                      "largest_group_pct": 100 * sizes[0] / counts.sum(),
                      "top3_groups_pct": 100 * sizes[:3].sum() / counts.sum()})
@@ -89,15 +103,20 @@ def borderline_pairs(similarity, groups, leaders, templates, counts, df) -> pd.D
     to_leader = similarity[np.arange(len(groups)), leaders[groups]]
     joined = [(i, leaders[groups[i]]) for i in np.argsort(to_leader)
               if i != leaders[groups[i]]][:15]
-    between = np.triu(similarity[np.ix_(leaders, leaders)], 1)
-    rows, cols = np.unravel_index(np.argsort(between, axis=None)[::-1][:15], between.shape)
-    split = [(leaders[j], leaders[i]) for i, j in zip(rows, cols)]
+    # Inspect all cross-group pairs, including non-leaders above the cutoff.
+    a, b = np.where(np.triu(groups[:, None] != groups[None, :], k=1))
+    scores = similarity[a, b]
+    split = [(a[k], b[k]) for k in np.argsort(-scores, kind="stable")[:15]]
+    below = np.flatnonzero(scores < THRESHOLD)
+    near = [(a[k], b[k]) for k in below[np.argsort(-scores[below], kind="stable")[:15]]]
     example = df.drop_duplicates("template_id").set_index("template_id")["session_id"]
     return pd.DataFrame([
         {"decision": decision, "similarity": similarity[i, j], "sessions_a": counts[i], "sessions_b": counts[j],
+         "group_a": groups[i], "group_b": groups[j],
          "example_session_a": example[i], "example_session_b": example[j],
          "template_a": templates[i], "template_b": templates[j]}
-        for decision, pairs in (("joined", joined), ("kept apart", split)) for i, j in pairs])
+        for decision, pairs in (("joined", joined), ("kept apart", split),
+                                ("apart below cutoff", near)) for i, j in pairs])
 
 
 def plot_overview(sweep, table, within, between, out_path) -> None:
@@ -144,10 +163,16 @@ def plot_timeline(df: pd.DataFrame, table: pd.DataFrame, out_path, top: int = 8)
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=RAW_DATA_PATH)
+    args = parser.parse_args()
     OUTPUT_FIG_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    df = load_ssh_dataset(add_binary_intents=False)
+    # Read only text and metadata. Time is used solely for descriptive output.
+    df = pd.read_parquet(args.data, columns=["session_id", "full_session", "first_timestamp"])
+    df["full_session"] = df["full_session"].fillna("").astype(str)
+    df["first_timestamp"] = pd.to_datetime(df["first_timestamp"], utc=True, errors="coerce")
     df["template"] = df["full_session"].map(normalize_session)
     frequency = df["template"].value_counts()
     templates = sorted(frequency.index, key=lambda t: (-frequency[t], len(t), t))
@@ -163,11 +188,23 @@ def main() -> None:
 
     table = summarize_groups(df, leaders, templates)
     pairs = borderline_pairs(similarity, groups, leaders, templates, counts, df)
+    # These manually inspected pairs are diagnostics only. Never use IDs to group.
+    by_id = df.set_index("session_id")["template_id"]
+    checks = []
+    for a, b, expected in [(754, 757, True), (19209, 10391, False)]:
+        if a in by_id.index and b in by_id.index:
+            i, j = by_id[a], by_id[b]
+            checks.append({"session_a": a, "session_b": b, "expected_same": expected,
+                           "observed_same": groups[i] == groups[j],
+                           "template_jaccard": similarity[i, j]})
+    pd.DataFrame(checks).to_csv(OUTPUT_DATA_DIR / "reviewed_pairs.csv", index=False)
 
     rng = np.random.default_rng(RANDOM_SEED)
     texts, ids = df["full_session"].to_numpy(), df["group_id"].to_numpy()
     within, between = [], []
-    while len(within) < 1000 or len(between) < 1000:
+    for _ in range(100_000):
+        if len(within) == len(between) == 1000:
+            break
         i, j = rng.integers(len(df), size=2)
         target = within if ids[i] == ids[j] else between
         if i != j and len(target) < 1000:
