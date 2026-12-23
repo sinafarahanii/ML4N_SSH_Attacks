@@ -60,7 +60,7 @@ distinct texts and cannot establish attack frequency.
 Run from the repository root with the project requirements installed.
 
 ```sh
-python -m src.sec1.near_duplicate_templates --data ../ssh_attacks.parquet
+python -m src.sec1.near_duplicate_templates --data data/raw/ssh_attacks.parquet
 ```
 
 Omit the data option for the standard repository location. Inspect
